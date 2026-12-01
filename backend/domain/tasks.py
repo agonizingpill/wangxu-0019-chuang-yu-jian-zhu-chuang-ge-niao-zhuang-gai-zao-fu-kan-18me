@@ -5,5 +5,8 @@ from domain.screenings import calculate
 
 def run(conn, kind, payload):
     if kind == "screen_facade":
-        return calculate(conn, payload["code"], payload["minutes"])
+        return calculate(
+            conn, payload["code"], payload["minutes"],
+            model_version_id=payload.get("model_version_id"),
+        )
     raise DomainError(422, "Unknown facade worker job")

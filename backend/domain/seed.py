@@ -15,6 +15,18 @@ def sample_surveys():
         yield f"RD-{index:03d}", material.value, reflection, greenery, minutes, count
 
 
+def sample_blind_tests():
+    """Held-out records used only for model evaluation, never for training."""
+    noise = Random(7041)
+    base = {Glazing.MIRROR: .5, Glazing.CLEAR: .1, Glazing.TINTED: .25}
+    # Conditions deliberately differ from any reference_surveys combination.
+    conditions = product(Glazing, (.22, .68), (12, 80), (240, 960))
+    for index, (material, reflection, greenery, minutes) in enumerate(conditions, 1):
+        intensity = base[material] + 1.2 * reflection + 1.2 / (1 + greenery / 12)
+        count = max(0, round(intensity * minutes / 100 + noise.gauss(0, 0.8)))
+        yield f"BL-{index:03d}", material.value, reflection, greenery, minutes, count
+
+
 def seed(conn):
     conn.execute(
         "INSERT INTO buildings (code,name,timezone) VALUES ('LAN-EAST','兰渡图书馆东楼','Asia/Shanghai') "
@@ -31,4 +43,10 @@ def seed(conn):
             "INSERT INTO reference_surveys (code,glazing,reflectance,greenery_distance_m,exposure_minutes,incidents) "
             "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             sample_surveys(),
+        )
+        cursor.executemany(
+            "INSERT INTO blind_test_records "
+            "(code,glazing,reflectance,greenery_distance_m,exposure_minutes,observed_incidents) "
+            "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            sample_blind_tests(),
         )

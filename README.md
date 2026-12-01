@@ -20,7 +20,7 @@ curl -fsS http://localhost:18438/health
 
 | 角色 | 演示账号 / 密码 | 工作入口 |
 |---|---|---|
-| 主管 | `admin / admin-wangxu-demo` | 登记建筑、录入参考样本、独立签署复勘 |
+| 主管 | `admin / admin-wangxu-demo` | 登记建筑、录入参考样本与盲测、评测并换版、独立签署复勘 |
 | 巡查员 | `operator / operator-wangxu-demo` | 测量窗格、录巡测、申请筛查、选择对照窗并登记实际安装 |
 | 审计员 | `viewer / viewer-wangxu-demo` | 核对路线、在场证据、模型快照和已签报告 |
 
@@ -44,3 +44,14 @@ curl -fsS http://localhost:18438/health
 同轮两窗须各覆盖至少 50%，有效分钟数为巡查分钟乘覆盖比例，各至少 12 分钟。施工当天剔除。跨前后窗口的配对要求对应时段与天气一致，且目标和对照的有效工作量分别相差不超过较大值的 25%。确定性最大匹配选出尽量多的配对巡查日，每天最多贡献一个时段，优先选有效覆盖较高的轮次。每侧须包含至少 3 个不同巡查日，目标和对照各累计至少 60 个有效分钟。签署报告计算目标前后观察率差减去对照前后观察率差，负值为 `close_out`，其余为 `follow_up`。
 
 玻璃材质和朝向枚举见 `catalog.py` 与馆窗迁移。巡查时段与天气见 `patrols.py` 和巡查迁移。措施枚举见 `retrofits.py` 与改造迁移。改造单状态 `planned`、`installed`、`certified` 由安装回执和签署结果导出。安装登记人与复勘签署人独立。建筑行锁协调巡查录入、安装证据和签署以固定报告当时的覆盖范围。
+
+## 模型版本、盲测与换版
+
+参考巡查（`reference_surveys`）只用于训练；另录的盲测（`blind_test_records`）与训练表物理隔离，只供评测，任何拟合都不读取盲测。演示播种在三类玻璃上各提供 8 条盲测。模型版本登记在 `model_versions`，部分唯一索引保证任何时刻只有一个 `active` 生产版本，首版由启动迁移自动供给为 `BASELINE-V1`。
+
+- `POST /model-versions`（主管）登记候选版本，可调整 `max_iter`、`max_leaf_nodes`、`min_samples_leaf`，单调约束等领域规则不可覆盖。两个候选可同时处于 `candidate` 状态。
+- `POST /model-versions/{id}/evaluation`（主管）在同一批参考数据上分别拟合候选与当前在用版本，对全部盲测逐条给出两版预测。盲测必须三类玻璃齐全，否则拒绝评测。逐材质计算平均绝对误差（MAE），任一材质 MAE 上升即 `rejected` 并在 `decision_reason` 写明升高的材质与数值；全部不升才 `accepted`。同一候选对同一基线的重复评测返回既有结果，不重复计算。
+- `POST /model-versions/{id}/activation`（主管）换版。换版以咨询锁串行化：后启用的候选必须与启用前实际在用的版本比较。激活前再次校验评测基线仍是当前 `active`，若期间已换过版则拒绝并要求重新评测；`rejected` 候选无法激活。接口幂等，未收到启用回执可安全重试，已激活的候选重试直接返回 `already_active`，同一次评测不会二次换版（旧版标记 `retired`）。
+- `GET /model-versions/{id}/evaluation` 与 `GET /model-evaluations/{id}` 返回实测次数、逐材质两版 MAE、逐条两版预测与去留理由。
+- 筛查照常接单，不被评测或换版阻断。接单（入队）时把当时的 `active` 版本钉进任务与 `pane_screenings.model_version_id`，已受理的筛查始终按接单那版的参数出结果；换版后新受理的筛查才用新版。评测期间在途任务和已发结果不受影响。
+

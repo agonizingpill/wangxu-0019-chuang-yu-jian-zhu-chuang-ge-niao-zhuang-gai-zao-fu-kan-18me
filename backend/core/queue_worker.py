@@ -59,6 +59,15 @@ def main():
     logging.basicConfig(level=logging.INFO)
     with transaction() as conn:
         conn.execute("SELECT 1 FROM jobs LIMIT 1")
+        # Ensure the baseline model version exists before processing jobs.
+        # Tolerate an insufficient reference cohort at boot: the screening
+        # acceptance path provisions the baseline once data is available.
+        from domain.model_versions import provision_baseline
+        from core.errors import DomainError
+        try:
+            provision_baseline(conn)
+        except DomainError:
+            log.info("Baseline model not provisioned yet; waiting for reference data")
     threading.Thread(target=publish_heartbeat, daemon=True).start()
     while not stop.is_set():
         try:
